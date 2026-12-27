@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>연성교환</title>
+<style>
+:root{box-sizing:border-box;--bg:#e8ebff;--paper:#fff;--ink:#17154a;--hi:#ffe14d;color-scheme:light;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#17154a;--paper:#26236b;--ink:#eef;--hi:#6c5a00;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#17154a;--paper:#26236b;--ink:#eef;--hi:#6c5a00;color-scheme:dark}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:12px;display:grid;gap:10px}
+.ask{background:var(--hi);border:2px solid var(--ink);border-radius:18px 18px 4px 18px;padding:12px 14px;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button{font:inherit;color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:10px;padding:8px 11px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+canvas{width:100%;aspect-ratio:1;background:#fff;border:2px solid var(--ink);border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.c{width:34px;height:34px;border-radius:50%;padding:0}
+.c[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+input[type=color]{width:40px;height:36px;border:0;background:none;padding:0}
+input[type=range]{flex:1;min-width:120px}
+#time{margin-left:auto;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+input:not([type=range]):not([type=color]),textarea,select{font:inherit;width:100%;padding:10px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);color:var(--ink)}
+section{display:grid;gap:10px}img{max-width:100%;border:2px solid var(--ink);border-radius:12px;background:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1>연성교환</h1>
+<div id="msg" role="status"></div>
+<section id="setup">
+<input id="url" placeholder="Firebase 데이터베이스 주소 (방 만드는 사람만)">
+<input id="name" placeholder="닉네임" maxlength="12">
+<input id="code" placeholder="방 코드 (들어갈 때만)" maxlength="6" autocapitalize="characters">
+<div class="row"><button id="make">방 만들기</button><button id="join">방 들어가기</button></div>
+</section>
+<section id="wish" hidden>
+<div class="row"><b id="room"></b><button id="copy">초대 링크 복사</button></div>
+<textarea id="want" rows="3" maxlength="200" placeholder="친구에게 그려 달라고 할 것"></textarea>
+<button id="send">요청 보내기</button>
+</section>
+<section id="draw" hidden>
+<div class="ask" id="ask"></div><b id="time"></b>
+<canvas id="cv" width="1000" height="1000"></canvas>
+<div class="row" id="tools"></div>
+<div class="row" id="colors"></div>
+<div class="row"><label for="size">굵기</label><input id="size" type="range" min="2" max="80" value="10"></div>
+<div class="row"><button id="undo">되돌리기</button><button id="redo">다시 하기</button><button id="clear">전부 지우기</button></div>
+<button id="submit">다 그렸어요, 제출</button>
+</section>
+<section id="done" hidden>
+<div class="ask" id="got"></div><img id="img" alt="친구가 그려 준 그림">
+<a id="dl" download="선물.jpg">받은 그림 저장</a>
+<button id="again">새로 하기</button>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),x=cv.getContext('2d',{willReadFrequently:true});
+let tool='pen',color='#111111',down=false,last,past=[],future=[],snapImg,pts=[],spray;
+x.fillStyle='#fff';x.fillRect(0,0,1000,1000);
+const snap=()=>x.getImageData(0,0,1000,1000);
+function keep(){past.push(snap());if(past.length>25)past.shift();future=[]}
+function press(box,b){[...box.children].forEach(e=>e.setAttribute&&e.setAttribute('aria-pressed',e===b))}
+[['pen','펜'],['marker','형광펜'],['spray','스프레이'],['erase','지우개'],['fill','채우기']].forEach(([k,n],i)=>{
+ const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',!i);
+ b.onclick=()=>{tool=k;press($('tools'),b)};$('tools').append(b)});
+[['#111111','검정'],['#d23b33','빨강'],['#2f6bf2','파랑'],['#3f9e52','초록'],['#f5b932','노랑'],['#f7c9a8','살구'],['#8a5a3b','갈색'],['#ffffff','흰색']].forEach(([c,n],i)=>{
+ const b=document.createElement('button');b.className='c';b.style.background=c;b.setAttribute('aria-label',n);b.setAttribute('aria-pressed',!i);
+ b.onclick=()=>{color=c;press($('colors'),b)};$('colors').append(b)});
+const pick=document.createElement('input');pick.type='color';pick.setAttribute('aria-label','다른 색');
+pick.oninput=()=>{color=pick.value;press($('colors'),pick)};$('colors').append(pick);
+
+const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left-2)*1000/(r.width-4),(e.clientY-r.top-2)*1000/(r.height-4)]};
+function fill(px,py){
+ px|=0;py|=0;if(px<0||py<0||px>999||py>999)return;
+ const im=snap(),d=new Uint32Array(im.data.buffer),t=d[py*1000+px],n=parseInt(color.slice(1),16);
+ const nc=(0xff000000|(n&255)<<16|(n&0xff00)|n>>16)>>>0;
+ const near=v=>[0,8,16].every(s=>Math.abs((v>>>s&255)-(t>>>s&255))<60);
+ const seen=new Uint8Array(1e6),st=[py*1000+px];seen[st[0]]=1;
+ while(st.length){const p=st.pop(),c=p%1000;d[p]=nc;
+  for(const q of[c?p-1:-1,c<999?p+1:-1,p-1000,p+1000])if(q>=0&&q<1e6&&!seen[q]){seen[q]=1;if(near(d[q]))st.push(q);else if(d[q]!==nc)d[q]=nc}}
+ x.putImageData(im,0,0)}
+function stroke(){
+ x.save();if(tool==='marker'){x.putImageData(snapImg,0,0);x.globalAlpha=.4}
+ const path=tool==='marker'?pts:pts.slice(-2);
+ x.strokeStyle=tool==='erase'?'#fff':color;x.lineWidth=+$('size').value*(tool==='marker'?2.5:1);
+ x.lineCap=x.lineJoin='round';x.beginPath();x.moveTo(...path[0]);
+ path.forEach(p=>x.lineTo(...p));x.stroke();x.restore()}
+function puff(){const r=+$('size').value*1.5+8;x.fillStyle=color;
+ for(let i=0;i<25;i++){const a=Math.random()*7,d=Math.sqrt(Math.random())*r;x.fillRect(last[0]+Math.cos(a)*d,last[1]+Math.sin(a)*d,3,3)}}
+let active=null,kind;
+['touchstart','touchmove','touchend'].forEach(t=>cv.addEventListener(t,e=>e.preventDefault(),{passive:false}));
+cv.onpointerdown=e=>{if(active!==null&&kind==='pen'&&e.pointerType!=='pen')return;
+ if(active!==null){clearInterval(spray);active=null}
+ kind=e.pointerType;e.preventDefault();keep();last=pos(e);
+ if(tool==='fill')return fill(...last);
+ active=e.pointerId;cv.setPointerCapture(active);snapImg=past[past.length-1];pts=[last];
+ if(tool==='spray'){puff();spray=setInterval(puff,40)}else stroke()};
+cv.onpointermove=e=>{if(e.pointerId!==active)return;last=pos(e);if(tool!=='spray'){pts.push(last);stroke()}};
+cv.onpointerup=cv.onpointercancel=e=>{if(e.pointerId!==active)return;active=null;clearInterval(spray)};
+$('undo').onclick=()=>{if(active===null&&past.length){future.push(snap());x.putImageData(past.pop(),0,0)}};
+$('redo').onclick=()=>{if(active===null&&future.length){past.push(snap());x.putImageData(future.pop(),0,0)}};
+const wipe=()=>{keep();x.fillStyle='#fff';x.fillRect(0,0,1000,1000)};
+$('clear').onclick=wipe;
+
+
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const hash=new URLSearchParams(location.hash.slice(1));
+let me=store.get('me'),sending=false,dirty=false;
+$('url').value=hash.get('db')||me?.db||'';$('code').value=hash.get('room')||'';
+if(hash.get('db'))$('url').hidden=true;
+const say=t=>$('msg').textContent=t;
+const clean=u=>{try{const a=new URL(u.trim());return a.protocol==='https:'&&/\.(firebaseio\.com|firebasedatabase\.app)$/.test(a.hostname)?a.origin:null}catch{return null}};
+async function api(path,method='GET',body){
+ const r=await fetch(`${me.db}/rooms/${me.room}${path}.json`,{method,body:body&&JSON.stringify(body)});
+ if(!r.ok)throw 0;return r.json()}
+const view=id=>['setup','wish','draw','done'].forEach(v=>$(v).hidden=v!==id);
+async function enter(make){
+ const db=clean($('url').value),name=$('name').value.trim(),room=make?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase();
+ if(!db)return say('데이터베이스 주소를 확인해 주세요.');
+ if(!name||!/^[A-Z0-9]{6}$/.test(room))return say('닉네임과 6자리 방 코드를 확인해 주세요.');
+ me={db,room,role:make?'a':'b'};
+ try{
+  if(!make){const d=await api('');if(!d?.a)return say('그런 방이 없어요.');if(d.b)return say('방이 꽉 찼어요.')}
+  await api('/'+me.role,'PUT',{name});store.set('me',me);say('');start()
+ }catch{say('연결하지 못했어요. 주소와 Firebase 규칙을 확인해 주세요.')}}
+$('make').onclick=()=>enter(true);$('join').onclick=()=>enter(false);
+$('copy').onclick=async()=>{const l=location.href.split('#')[0]+'#'+new URLSearchParams({db:me.db,room:me.room});
+ try{await navigator.clipboard.writeText(l);say('복사했어요. 친구에게 보내 주세요.')}catch{say(l)}};
+$('send').onclick=async()=>{const want=$('want').value.trim();if(!want)return say('원하는 그림을 적어 주세요.');
+ try{await api('/'+me.role,'PATCH',{want});say('');tick()}catch{say('보내지 못했어요. 다시 눌러 주세요.')}};
+async function submit(){
+ if(sending)return;sending=true;
+ try{await api('/'+me.role,'PATCH',{img:cv.toDataURL('image/jpeg',.85),done:true});say('');tick()}catch{say('제출하지 못했어요. 다시 시도할게요.')}
+ sending=false}
+$('submit').onclick=()=>{if(!dirty)return say('백지는 낼 수 없어요.');submit()};
+cv.addEventListener('pointerdown',()=>dirty=true);
+let looping;
+function start(){$('room').textContent='방 코드 '+me.room;view('wish');clearInterval(looping);looping=setInterval(tick,3000);tick()}
+let busy=false;
+async function tick(){
+ if(busy)return;busy=true;
+ try{
+  const other=me.role==='a'?'b':'a';
+  const get=async r=>{const o={};for(const k of['name','want','done'])o[k]=await api(`/${r}/${k}`);return o};
+  const [m,f]=await Promise.all([get(me.role),get(other)]);
+  if(!m.name){reset();return}
+  if(m.done&&f.done){clearInterval(looping);const src=await api(`/${other}/img`);
+   if(/^data:image\/jpeg;base64,/.test(src)){$('img').src=$('dl').href=src;$('got').textContent=f.name+'님의 선물. 내 요청: '+m.want;view('done');say('')}}
+  else if(m.done){view('wish');$('want').hidden=$('send').hidden=true;say('제출했어요. 친구를 기다리는 중…')}
+  else if(m.want&&f.want){
+   if($('draw').hidden){view('draw');say('');$('ask').textContent=f.name+'님의 요청: '+f.want;
+    const saved=store.get('art'+me.room+me.role);if(saved){const i=new Image;i.onload=()=>x.drawImage(i,0,0);i.src=saved;dirty=true}}
+   if(!me.end){me.end=Date.now()+300000;store.set('me',me)}}
+  else say(!f.name?'친구가 들어오길 기다리는 중…':m.want?'친구의 요청을 기다리는 중…':'그려 받고 싶은 걸 적어 주세요.');
+  if(m.want&&!m.done){$('want').hidden=$('send').hidden=true}
+ }catch{say('연결이 잠깐 끊겼어요.')}finally{busy=false}}
+setInterval(()=>{if($('draw').hidden||!me?.end)return;
+ const s=Math.max(0,Math.ceil((me.end-Date.now())/1000));$('time').textContent='남은 시간 '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+ if(!s)submit()},1000);
+cv.addEventListener('pointerup',()=>me&&store.set('art'+me.room+me.role,cv.toDataURL('image/jpeg',.85)));
+function reset(){store.set('me',null);location.href=location.href.split('#')[0]+'?'+Date.now()}
+$('again').onclick=reset;
+if(me&&(!hash.get('room')||hash.get('room')===me.room))start();
+</script>
+</body>
+</html>
