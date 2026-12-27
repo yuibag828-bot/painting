@@ -34,12 +34,13 @@ section{display:grid;gap:10px}img{max-width:100%;border:2px solid var(--ink);bor
 <input id="url" hidden>
 <input id="name" placeholder="닉네임" maxlength="12">
 <input id="code" placeholder="방 코드 (들어갈 때만)" maxlength="6" autocapitalize="characters">
-<div class="row"><button id="make">방 만들기</button><button id="join">방 들어가기</button></div>
+<div class="row"><button id="make">방 만들기</button><button id="join">방 들어가기</button><button id="toboard">그려주세요 게시판</button></div>
 </section>
 <section id="wish" hidden>
 <div class="row"><b id="room"></b><button id="copy">초대 링크 복사</button></div>
 <textarea id="want" rows="3" maxlength="200" placeholder="친구에게 그려 달라고 할 것"></textarea>
 <button id="send">요청 보내기</button>
+<button id="leave">방 나가기</button>
 </section>
 <section id="draw" hidden>
 <div class="ask" id="ask"></div><b id="time"></b>
@@ -49,6 +50,13 @@ section{display:grid;gap:10px}img{max-width:100%;border:2px solid var(--ink);bor
 <div class="row"><label for="size">굵기</label><input id="size" type="range" min="2" max="80" value="10"></div>
 <div class="row"><button id="undo">되돌리기</button><button id="redo">다시 하기</button><button id="clear">전부 지우기</button></div>
 <button id="submit">다 그렸어요, 제출</button>
+<button id="back" hidden>게시판으로 돌아가기</button>
+</section>
+<section id="board" hidden>
+<div class="row"><button id="home">처음으로</button><button id="refresh">새로고침</button></div>
+<textarea id="postwant" rows="3" maxlength="200" placeholder="그려 주세요! 원하는 그림을 적어 주세요"></textarea>
+<button id="post">게시판에 올리기</button>
+<div id="list" style="display:grid;gap:10px"></div>
 </section>
 <section id="done" hidden>
 <div class="ask" id="got"></div><img id="img" alt="친구가 그려 준 그림">
@@ -115,7 +123,7 @@ const clean=u=>{try{const a=new URL(u.trim());return a.protocol==='https:'&&/\.(
 async function api(path,method='GET',body){
  const r=await fetch(`${me.db}/rooms/${me.room}${path}.json`,{method,body:body&&JSON.stringify(body)});
  if(!r.ok)throw 0;return r.json()}
-const view=id=>['setup','wish','draw','done'].forEach(v=>$(v).hidden=v!==id);
+const view=id=>['setup','wish','draw','board','done'].forEach(v=>$(v).hidden=v!==id);
 async function enter(make){
  const db=clean($('url').value),name=$('name').value.trim(),room=make?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase();
  if(!db)return say('데이터베이스 주소가 잘못됐어요.');
@@ -134,7 +142,7 @@ async function submit(){
  if(sending)return;sending=true;
  try{await api('/'+me.role,'PATCH',{img:cv.toDataURL('image/jpeg',.85),done:true});say('');tick()}catch{say('제출하지 못했어요. 다시 시도할게요.')}
  sending=false}
-$('submit').onclick=()=>{if(!dirty)return say('백지는 낼 수 없어요.');submit()};
+$('submit').onclick=()=>{if(!dirty)return say('백지는 낼 수 없어요.');gift?sendGift():submit()};
 cv.addEventListener('pointerdown',()=>dirty=true);
 let looping;
 function start(){$('room').textContent='방 코드 '+me.room;view('wish');clearInterval(looping);looping=setInterval(tick,3000);tick()}
@@ -145,23 +153,64 @@ async function tick(){
   const other=me.role==='a'?'b':'a';
   const get=async r=>{const o={};for(const k of['name','want','done'])o[k]=await api(`/${r}/${k}`);return o};
   const [m,f]=await Promise.all([get(me.role),get(other)]);
-  if(!m.name){reset();return}
+  if(!m.name){alert('방이 닫혔어요.');reset();return}
   if(m.done&&f.done){clearInterval(looping);const src=await api(`/${other}/img`);
    if(/^data:image\/jpeg;base64,/.test(src)){$('img').src=$('dl').href=src;$('got').textContent=f.name+'님의 선물. 내 요청: '+m.want;view('done');say('')}}
   else if(m.done){view('wish');$('want').hidden=$('send').hidden=true;say('제출했어요. 친구를 기다리는 중…')}
   else if(m.want&&f.want){
-   if($('draw').hidden){view('draw');say('');$('ask').textContent=f.name+'님의 요청: '+f.want;
+   if($('draw').hidden){view('draw');say('');blank();$('ask').textContent=f.name+'님의 요청: '+f.want;
     const saved=store.get('art'+me.room+me.role);if(saved){const i=new Image;i.onload=()=>x.drawImage(i,0,0);i.src=saved;dirty=true}}
    if(!me.end){me.end=Date.now()+300000;store.set('me',me)}}
   else say(!f.name?'친구가 들어오길 기다리는 중…':m.want?'친구의 요청을 기다리는 중…':'그려 받고 싶은 걸 적어 주세요.');
   if(m.want&&!m.done){$('want').hidden=$('send').hidden=true}
  }catch{say('연결이 잠깐 끊겼어요.')}finally{busy=false}}
-setInterval(()=>{if($('draw').hidden||!me?.end)return;
+setInterval(()=>{if(gift||$('draw').hidden||!me?.end)return;
  const s=Math.max(0,Math.ceil((me.end-Date.now())/1000));$('time').textContent='남은 시간 '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
  if(!s)submit()},1000);
-cv.addEventListener('pointerup',()=>me&&store.set('art'+me.room+me.role,cv.toDataURL('image/jpeg',.85)));
-function reset(){store.set('me',null);location.href=location.href.split('#')[0]+'?'+Date.now()}
+cv.addEventListener('pointerup',()=>me&&!gift&&store.set('art'+me.room+me.role,cv.toDataURL('image/jpeg',.85)));
+function reset(){store.set('me',null);location.href=location.pathname+'?'+Date.now()}
 $('again').onclick=reset;
+$('leave').onclick=async()=>{if(!confirm('방을 나가면 방이 닫혀요. 나갈까요?'))return;
+ clearInterval(looping);try{await api('','DELETE')}catch{}reset()};
+let gift=null;
+const blank=()=>{wipe();past=[];dirty=false};
+async function q(path,method='GET',body){
+ const r=await fetch(`${$('url').value}/${path}.json`,{method,body:body&&JSON.stringify(body)});
+ if(!r.ok)throw 0;return r.json()}
+const nick=()=>{const n=$('name').value.trim();if(n)store.set('nick',n);else say('처음 화면에서 닉네임을 먼저 적어 주세요.');return n};
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+async function board(){
+ gift=null;view('board');say('불러오는 중…');
+ try{const posts=Object.entries(await q('board')||{}).reverse();$('list').replaceChildren();
+  say(posts.length?'':'아직 요청이 없어요. 첫 요청을 올려 보세요.');
+  for(const[id,p]of posts){
+   const box=el('section','',$('list'));el('div',p.name+': '+p.want,box).className='ask';
+   const row=el('div','',box);row.className='row';
+   el('button','그려주기',row).onclick=()=>{if(!nick())return;gift=id;blank();view('draw');say('');
+    $('ask').textContent=p.name+'님의 요청: '+p.want;$('time').textContent='';$('back').hidden=false};
+   el('button','받은 그림 보기',row).onclick=async e=>{const b=e.target;b.disabled=true;
+    try{const all=Object.values(await q('gifts/'+encodeURIComponent(id))||{});
+     [...box.querySelectorAll('figure')].forEach(f=>f.remove());
+     if(!all.length)say('아직 그려 준 사람이 없어요.');
+     for(const g of all){if(!/^data:image\/jpeg;base64,/.test(g.img))continue;
+      const f=el('figure','',box);f.style.margin=0;el('figcaption',g.name+'님의 그림',f);
+      const i=el('img','',f);i.src=g.img;i.alt=g.name+'님의 그림';
+      const a=el('a','저장',f);a.href=g.img;a.download='선물.jpg'}
+    }catch{say('그림을 불러오지 못했어요.')}b.disabled=false}
+  }
+ }catch{say('게시판을 열지 못했어요. Firebase 규칙을 바꿨는지 확인해 주세요.')}}
+async function sendGift(){
+ if(sending)return;sending=true;
+ try{await q('gifts/'+encodeURIComponent(gift),'POST',{name:nick(),img:cv.toDataURL('image/jpeg',.85)});$('back').hidden=true;await board();say('그림을 선물했어요!')}
+ catch{say('제출하지 못했어요. 다시 눌러 주세요.')}
+ sending=false}
+$('toboard').onclick=board;$('refresh').onclick=board;
+$('home').onclick=()=>{view('setup');say('')};
+$('back').onclick=()=>{$('back').hidden=true;board()};
+$('post').onclick=async()=>{const want=$('postwant').value.trim(),name=nick();if(!name)return;if(!want)return say('원하는 그림을 적어 주세요.');
+ $('post').disabled=true;
+ try{await q('board','POST',{name,want});$('postwant').value='';await board()}catch{say('올리지 못했어요. 다시 눌러 주세요.')}
+ $('post').disabled=false};
 if(me&&(!hash.get('room')||hash.get('room')===me.room))start();
 </script>
 </body>
