@@ -31,7 +31,7 @@ section{display:grid;gap:10px}img{max-width:100%;border:2px solid var(--ink);bor
 <h1>연성교환</h1>
 <div id="msg" role="status"></div>
 <section id="setup">
-<input id="url" placeholder="Firebase 데이터베이스 주소 (방 만드는 사람만)">
+<input id="url" hidden>
 <input id="name" placeholder="닉네임" maxlength="12">
 <input id="code" placeholder="방 코드 (들어갈 때만)" maxlength="6" autocapitalize="characters">
 <div class="row"><button id="make">방 만들기</button><button id="join">방 들어가기</button></div>
@@ -109,8 +109,7 @@ $('clear').onclick=wipe;
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 const hash=new URLSearchParams(location.hash.slice(1));
 let me=store.get('me'),sending=false,dirty=false;
-$('url').value=hash.get('db')||me?.db||'';$('code').value=hash.get('room')||'';
-if(hash.get('db'))$('url').hidden=true;
+$('url').value='https://painting-a0422-default-rtdb.asia-southeast1.firebasedatabase.app';$('name').value=store.get('nick')||'';$('code').value=hash.get('room')||'';
 const say=t=>$('msg').textContent=t;
 const clean=u=>{try{const a=new URL(u.trim());return a.protocol==='https:'&&/\.(firebaseio\.com|firebasedatabase\.app)$/.test(a.hostname)?a.origin:null}catch{return null}};
 async function api(path,method='GET',body){
@@ -119,15 +118,15 @@ async function api(path,method='GET',body){
 const view=id=>['setup','wish','draw','done'].forEach(v=>$(v).hidden=v!==id);
 async function enter(make){
  const db=clean($('url').value),name=$('name').value.trim(),room=make?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase();
- if(!db)return say('데이터베이스 주소를 확인해 주세요.');
+ if(!db)return say('데이터베이스 주소가 잘못됐어요.');
  if(!name||!/^[A-Z0-9]{6}$/.test(room))return say('닉네임과 6자리 방 코드를 확인해 주세요.');
  me={db,room,role:make?'a':'b'};
  try{
   if(!make){const d=await api('');if(!d?.a)return say('그런 방이 없어요.');if(d.b)return say('방이 꽉 찼어요.')}
-  await api('/'+me.role,'PUT',{name});store.set('me',me);say('');start()
+  await api('/'+me.role,'PUT',{name});store.set('me',me);store.set('nick',name);say('');start()
  }catch{say('연결하지 못했어요. 주소와 Firebase 규칙을 확인해 주세요.')}}
 $('make').onclick=()=>enter(true);$('join').onclick=()=>enter(false);
-$('copy').onclick=async()=>{const l=location.href.split('#')[0]+'#'+new URLSearchParams({db:me.db,room:me.room});
+$('copy').onclick=async()=>{const l=location.href.split('#')[0]+'#'+new URLSearchParams({room:me.room});
  try{await navigator.clipboard.writeText(l);say('복사했어요. 친구에게 보내 주세요.')}catch{say(l)}};
 $('send').onclick=async()=>{const want=$('want').value.trim();if(!want)return say('원하는 그림을 적어 주세요.');
  try{await api('/'+me.role,'PATCH',{want});say('');tick()}catch{say('보내지 못했어요. 다시 눌러 주세요.')}};
