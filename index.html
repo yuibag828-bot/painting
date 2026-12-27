@@ -5,25 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>연성교환</title>
 <style>
-:root{box-sizing:border-box;--bg:#e8ebff;--paper:#fff;--ink:#17154a;--hi:#ffe14d;color-scheme:light;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#17154a;--paper:#26236b;--ink:#eef;--hi:#6c5a00;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#17154a;--paper:#26236b;--ink:#eef;--hi:#6c5a00;color-scheme:dark}
+:root{box-sizing:border-box;--bg:#f1f2f4;--card:#fff;--ink:#222428;--sub:#e3e5e9;--blue:#0a84ff;--soft:#e4f2ff;color-scheme:light;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root{--bg:#18191c;--card:#25272b;--ink:#eceef1;--sub:#383b41;--soft:#17344f;color-scheme:dark}}
 *{box-sizing:inherit}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif}
 main{max-width:640px;margin:auto;padding:12px;display:grid;gap:10px}
-.ask{background:var(--hi);border:2px solid var(--ink);border-radius:18px 18px 4px 18px;padding:12px 14px;font-weight:700}
-.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-button{font:inherit;color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:10px;padding:8px 11px;cursor:pointer}
-button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-canvas{width:100%;aspect-ratio:1;background:#fff;border:2px solid var(--ink);border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.c{width:34px;height:34px;border-radius:50%;padding:0}
-.c[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
-input[type=color]{width:40px;height:36px;border:0;background:none;padding:0}
-input[type=range]{flex:1;min-width:120px}
-#time{margin-left:auto;font-variant-numeric:tabular-nums}
-[hidden]{display:none!important}
-input:not([type=range]):not([type=color]),textarea,select{font:inherit;width:100%;padding:10px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);color:var(--ink)}
-section{display:grid;gap:10px}img{max-width:100%;border:2px solid var(--ink);border-radius:12px;background:#fff}
+h1{font-size:22px;margin:4px 0}
+section{display:grid;gap:10px;min-width:0}[hidden]{display:none!important}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--sub);border-radius:12px;padding:10px 14px;cursor:pointer}
+#make,#send,#post,#submit{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
+input:not([type=range]):not([type=color]),textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--sub);border-radius:12px;background:var(--card);color:var(--ink)}
+.ask{background:var(--card);border-radius:12px;padding:10px 14px;box-shadow:0 1px 4px #0002;overflow-wrap:anywhere}
+#list section{background:var(--card);border-radius:14px;padding:8px}#list .ask{box-shadow:none}
+img{max-width:100%;border-radius:12px;background:#fff}
+.drawing main{max-width:900px}.drawing h1{display:none}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:var(--card);border-radius:14px;padding:6px}
+.bar button{padding:8px 11px}#submit{margin-left:auto}
+.work{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:start}
+#tools{display:grid;gap:4px;background:var(--card);border-radius:14px;padding:5px}
+#tools button{font-size:12px;padding:14px 0;border:0}
+#tools button[aria-pressed=true]{background:var(--soft);color:var(--blue);font-weight:700;box-shadow:inset 0 0 0 2px var(--blue)}
+canvas{width:min(100%,calc(100vh - 230px));min-width:240px;max-width:100%;aspect-ratio:1;justify-self:center;background:#fff;box-shadow:0 2px 12px #0003;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dock{display:grid;gap:8px;background:var(--card);border-radius:14px;padding:10px}
+.c{width:32px;height:32px;border-radius:50%;padding:0}
+.c[aria-pressed=true]{outline:3px solid var(--blue);outline-offset:2px}
+input[type=color]{width:40px;height:34px;border:0;background:none;padding:0}
+input[type=range]{flex:1;accent-color:var(--blue)}
 </style>
 </head>
 <body>
@@ -43,14 +51,10 @@ section{display:grid;gap:10px}img{max-width:100%;border:2px solid var(--ink);bor
 <button id="leave">방 나가기</button>
 </section>
 <section id="draw" hidden>
-<div class="ask" id="ask"></div><b id="time"></b>
-<canvas id="cv" width="1000" height="1000"></canvas>
-<div class="row" id="tools"></div>
-<div class="row" id="colors"></div>
-<div class="row"><label for="size">굵기</label><input id="size" type="range" min="2" max="80" value="10"></div>
-<div class="row"><button id="undo">되돌리기</button><button id="redo">다시 하기</button><button id="clear">전부 지우기</button></div>
-<button id="submit">다 그렸어요, 제출</button>
-<button id="back" hidden>게시판으로 돌아가기</button>
+<div class="bar"><button id="back" hidden>‹ 게시판</button><button id="undo" aria-label="되돌리기">↶</button><button id="redo" aria-label="다시 하기">↷</button><button id="clear">전체 지우기</button><b id="time"></b><button id="submit">제출</button></div>
+<div class="ask" id="ask"></div>
+<div class="work"><div id="tools"></div><canvas id="cv" width="1000" height="1000"></canvas></div>
+<div class="dock"><div class="row" id="colors"></div><div class="row"><label for="size">굵기</label><input id="size" type="range" min="2" max="80" value="10"></div></div>
 </section>
 <section id="board" hidden>
 <div class="row"><button id="home">처음으로</button><button id="refresh">새로고침</button></div>
@@ -80,7 +84,7 @@ function press(box,b){[...box.children].forEach(e=>e.setAttribute&&e.setAttribut
 const pick=document.createElement('input');pick.type='color';pick.setAttribute('aria-label','다른 색');
 pick.oninput=()=>{color=pick.value;press($('colors'),pick)};$('colors').append(pick);
 
-const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left-2)*1000/(r.width-4),(e.clientY-r.top-2)*1000/(r.height-4)]};
+const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*1000/r.height]};
 function fill(px,py){
  px|=0;py|=0;if(px<0||py<0||px>999||py>999)return;
  const im=snap(),d=new Uint32Array(im.data.buffer),t=d[py*1000+px],n=parseInt(color.slice(1),16);
@@ -123,7 +127,7 @@ const clean=u=>{try{const a=new URL(u.trim());return a.protocol==='https:'&&/\.(
 async function api(path,method='GET',body){
  const r=await fetch(`${me.db}/rooms/${me.room}${path}.json`,{method,body:body&&JSON.stringify(body)});
  if(!r.ok)throw 0;return r.json()}
-const view=id=>['setup','wish','draw','board','done'].forEach(v=>$(v).hidden=v!==id);
+const view=id=>{document.body.classList.toggle('drawing',id==='draw');['setup','wish','draw','board','done'].forEach(v=>$(v).hidden=v!==id)};
 async function enter(make){
  const db=clean($('url').value),name=$('name').value.trim(),room=make?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase();
  if(!db)return say('데이터베이스 주소가 잘못됐어요.');
@@ -188,6 +192,9 @@ async function board(){
    const row=el('div','',box);row.className='row';
    el('button','그려주기',row).onclick=()=>{if(!nick())return;gift=id;blank();view('draw');say('');
     $('ask').textContent=p.name+'님의 요청: '+p.want;$('time').textContent='';$('back').hidden=false};
+   if((store.get('mine')||[]).includes(id)||p.name===$('name').value.trim())
+    el('button','삭제',row).onclick=async()=>{if(!confirm('이 의뢰를 지울까요? 받은 그림도 볼 수 없게 돼요.'))return;
+     try{await q('board/'+encodeURIComponent(id),'DELETE');await board()}catch{say('지우지 못했어요.')}};
    el('button','받은 그림 보기',row).onclick=async e=>{const b=e.target;b.disabled=true;
     try{const all=Object.values(await q('gifts/'+encodeURIComponent(id))||{});
      [...box.querySelectorAll('figure')].forEach(f=>f.remove());
@@ -209,7 +216,7 @@ $('home').onclick=()=>{view('setup');say('')};
 $('back').onclick=()=>{$('back').hidden=true;board()};
 $('post').onclick=async()=>{const want=$('postwant').value.trim(),name=nick();if(!name)return;if(!want)return say('원하는 그림을 적어 주세요.');
  $('post').disabled=true;
- try{await q('board','POST',{name,want});$('postwant').value='';await board()}catch{say('올리지 못했어요. 다시 눌러 주세요.')}
+ try{const r=await q('board','POST',{name,want});store.set('mine',[...(store.get('mine')||[]),r.name]);$('postwant').value='';await board()}catch{say('올리지 못했어요. 다시 눌러 주세요.')}
  $('post').disabled=false};
 if(me&&(!hash.get('room')||hash.get('room')===me.room))start();
 </script>
