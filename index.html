@@ -26,7 +26,11 @@ img{max-width:100%;border-radius:12px;background:#fff}
 #tools{display:grid;gap:4px;background:var(--card);border-radius:14px;padding:5px}
 #tools button{font-size:12px;padding:14px 0;border:0}
 #tools button[aria-pressed=true]{background:var(--soft);color:var(--blue);font-weight:700;box-shadow:inset 0 0 0 2px var(--blue)}
-canvas{width:min(100%,calc(100vh - 230px));min-width:240px;max-width:100%;aspect-ratio:1;justify-self:center;background:#fff;box-shadow:0 2px 12px #0003;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.stage{width:min(100%,calc(100vh - 230px));min-width:240px;max-width:100%;aspect-ratio:1;justify-self:center;overflow:hidden;background:#ccc;box-shadow:0 2px 12px #0003}
+canvas{display:block;width:100%;height:100%;background:#fff;transform-origin:0 0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.card{background:var(--card);border-radius:18px;padding:16px;display:grid;gap:8px;box-shadow:0 1px 6px #0001}
+h2{font-size:17px;margin:0}p{margin:0;opacity:.65;font-size:14px}
+.join{display:grid;grid-template-columns:1fr auto;gap:8px}.times{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .dock{display:grid;gap:8px;background:var(--card);border-radius:14px;padding:10px}
 .c{width:32px;height:32px;border-radius:50%;padding:0}
 .c[aria-pressed=true]{outline:3px solid var(--blue);outline-offset:2px}
@@ -40,9 +44,11 @@ input[type=range]{flex:1;accent-color:var(--blue)}
 <div id="msg" role="status"></div>
 <section id="setup">
 <input id="url" hidden>
-<input id="name" placeholder="닉네임" maxlength="12">
-<input id="code" placeholder="방 코드 (들어갈 때만)" maxlength="6" autocapitalize="characters">
-<div class="row"><button id="make">방 만들기</button><button id="join">방 들어가기</button><button id="toboard">그려주세요 게시판</button></div>
+<input id="name" placeholder="닉네임을 적어 주세요" maxlength="12">
+<div class="card"><h2>🤝 친구랑 교환</h2><p>서로 요청하고 7분 안에 그려 줘요</p><button id="make">새 방 만들기</button>
+<div class="join"><input id="code" placeholder="방 코드" maxlength="6" autocapitalize="characters"><button id="join">들어가기</button></div></div>
+<div class="card"><h2>📮 그려주세요 게시판</h2><p>의뢰를 올리거나 그려 줘요</p><button id="toboard">게시판 가기</button></div>
+<div class="card"><h2>✏️ 연습장</h2><p>실전 전에 손 풀기</p><div class="times"><button data-min="1">1분</button><button data-min="3">3분</button><button data-min="5">5분</button><button data-min="7">7분</button></div></div>
 </section>
 <section id="wish" hidden>
 <div class="row"><b id="room"></b><button id="copy">초대 링크 복사</button></div>
@@ -51,9 +57,9 @@ input[type=range]{flex:1;accent-color:var(--blue)}
 <button id="leave">방 나가기</button>
 </section>
 <section id="draw" hidden>
-<div class="bar"><button id="back" hidden>‹ 게시판</button><button id="undo" aria-label="되돌리기">↶</button><button id="redo" aria-label="다시 하기">↷</button><button id="clear">전체 지우기</button><b id="time"></b><button id="submit">제출</button></div>
+<div class="bar"><button id="back" hidden>‹ 게시판</button><button id="undo" aria-label="되돌리기">↶</button><button id="redo" aria-label="다시 하기">↷</button><button id="clear">전체 지우기</button><b id="time"></b><button id="fit">원래 크기</button><button id="submit">제출</button></div>
 <div class="ask" id="ask"></div>
-<div class="work"><div id="tools"></div><canvas id="cv" width="1000" height="1000"></canvas></div>
+<div class="work"><div id="tools"></div><div class="stage"><canvas id="cv" width="1000" height="1000"></canvas></div></div>
 <div class="dock"><div class="row" id="colors"></div><div class="row"><label for="size">굵기</label><input id="size" type="range" min="2" max="80" value="10"></div></div>
 </section>
 <section id="board" hidden>
@@ -102,16 +108,30 @@ function stroke(){
  path.forEach(p=>x.lineTo(...p));x.stroke();x.restore()}
 function puff(){const r=+$('size').value*1.5+8;x.fillStyle=color;
  for(let i=0;i<25;i++){const a=Math.random()*7,d=Math.sqrt(Math.random())*r;x.fillRect(last[0]+Math.cos(a)*d,last[1]+Math.sin(a)*d,3,3)}}
-let active=null,kind;
-['touchstart','touchmove','touchend'].forEach(t=>cv.addEventListener(t,e=>e.preventDefault(),{passive:false}));
-cv.onpointerdown=e=>{if(active!==null&&kind==='pen'&&e.pointerType!=='pen')return;
- if(active!==null){clearInterval(spray);active=null}
- kind=e.pointerType;e.preventDefault();keep();last=pos(e);
+let active=null,kind,z=1,tx=0,ty=0,gesture=false,base;
+const fingers=new Map();
+['touchstart','touchmove','touchend','gesturestart'].forEach(t=>cv.addEventListener(t,e=>e.preventDefault(),{passive:false}));
+const zoom=()=>cv.style.transform=`translate(${tx}px,${ty}px) scale(${z})`;
+const fit=()=>{z=1;tx=ty=0;zoom()};
+const two=()=>{const[a,b]=[...fingers.values()];return{d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,x:(a[0]+b[0])/2,y:(a[1]+b[1])/2}};
+cv.onpointerdown=e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);
+ if(active!==null&&kind==='pen'&&e.pointerType!=='pen')return;
+ if(e.pointerType==='touch'){fingers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(fingers.size===2){clearInterval(spray);if(active!==null&&past.length)x.putImageData(past.pop(),0,0);active=null;gesture=true;
+   const r=cv.getBoundingClientRect(),m=two();base={...m,z,left:r.left-tx,top:r.top-ty,px:(m.x-r.left)/z,py:(m.y-r.top)/z};return}}
+ if(gesture)return;
+ clearInterval(spray);kind=e.pointerType;keep();last=pos(e);active=e.pointerId;
  if(tool==='fill')return fill(...last);
- active=e.pointerId;cv.setPointerCapture(active);snapImg=past[past.length-1];pts=[last];
+ snapImg=past[past.length-1];pts=[last];
  if(tool==='spray'){puff();spray=setInterval(puff,40)}else stroke()};
-cv.onpointermove=e=>{if(e.pointerId!==active)return;last=pos(e);if(tool!=='spray'){pts.push(last);stroke()}};
-cv.onpointerup=cv.onpointercancel=e=>{if(e.pointerId!==active)return;active=null;clearInterval(spray)};
+cv.onpointermove=e=>{if(fingers.has(e.pointerId))fingers.set(e.pointerId,[e.clientX,e.clientY]);
+ if(gesture){if(fingers.size<2)return;const m=two(),w=cv.offsetWidth;
+  z=Math.min(5,Math.max(1,base.z*m.d/base.d));
+  const clamp=v=>Math.min(0,Math.max(-(z-1)*w,v));
+  tx=clamp(m.x-base.left-base.px*z);ty=clamp(m.y-base.top-base.py*z);return zoom()}
+ if(e.pointerId!==active||tool==='fill')return;last=pos(e);if(tool!=='spray'){pts.push(last);stroke()}};
+cv.onpointerup=cv.onpointercancel=e=>{fingers.delete(e.pointerId);if(!fingers.size)gesture=false;
+ if(e.pointerId!==active)return;active=null;clearInterval(spray)};
 $('undo').onclick=()=>{if(active===null&&past.length){future.push(snap());x.putImageData(past.pop(),0,0)}};
 $('redo').onclick=()=>{if(active===null&&future.length){past.push(snap());x.putImageData(future.pop(),0,0)}};
 const wipe=()=>{keep();x.fillStyle='#fff';x.fillRect(0,0,1000,1000)};
@@ -146,7 +166,7 @@ async function submit(){
  if(sending)return;sending=true;
  try{await api('/'+me.role,'PATCH',{img:cv.toDataURL('image/jpeg',.85),done:true});say('');tick()}catch{say('제출하지 못했어요. 다시 시도할게요.')}
  sending=false}
-$('submit').onclick=()=>{if(!dirty)return say('백지는 낼 수 없어요.');gift?sendGift():submit()};
+$('submit').onclick=()=>{if(!dirty)return say('백지는 낼 수 없어요.');practice?savePractice():gift?sendGift():submit()};
 cv.addEventListener('pointerdown',()=>dirty=true);
 let looping;
 function start(){$('room').textContent='방 코드 '+me.room;view('wish');clearInterval(looping);looping=setInterval(tick,3000);tick()}
@@ -162,36 +182,51 @@ async function tick(){
    if(/^data:image\/jpeg;base64,/.test(src)){$('img').src=$('dl').href=src;$('got').textContent=f.name+'님의 선물. 내 요청: '+m.want;view('done');say('')}}
   else if(m.done){view('wish');$('want').hidden=$('send').hidden=true;say('제출했어요. 친구를 기다리는 중…')}
   else if(m.want&&f.want){
-   if($('draw').hidden){view('draw');say('');blank();$('ask').textContent=f.name+'님의 요청: '+f.want;
+   if($('draw').hidden){view('draw');say('');blank();$('submit').textContent='제출';$('back').hidden=true;$('ask').textContent=f.name+'님의 요청: '+f.want;
     const saved=store.get('art'+me.room+me.role);if(saved){const i=new Image;i.onload=()=>x.drawImage(i,0,0);i.src=saved;dirty=true}}
-   if(!me.end){me.end=Date.now()+300000;store.set('me',me)}}
+   if(!me.end){me.end=Date.now()+420000;store.set('me',me)}}
   else say(!f.name?'친구가 들어오길 기다리는 중…':m.want?'친구의 요청을 기다리는 중…':'그려 받고 싶은 걸 적어 주세요.');
   if(m.want&&!m.done){$('want').hidden=$('send').hidden=true}
  }catch{say('연결이 잠깐 끊겼어요.')}finally{busy=false}}
-setInterval(()=>{if(gift||$('draw').hidden||!me?.end)return;
- const s=Math.max(0,Math.ceil((me.end-Date.now())/1000));$('time').textContent='남은 시간 '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
- if(!s)submit()},1000);
+setInterval(()=>{if(gift||practice||$('draw').hidden||!me?.end)return;
+ const s=Math.max(0,Math.ceil((me.end-Date.now())/1000));$('time').textContent=clock(s);
+ if(!s){lock();submit()}},1000);
 cv.addEventListener('pointerup',()=>me&&!gift&&store.set('art'+me.room+me.role,cv.toDataURL('image/jpeg',.85)));
 function reset(){store.set('me',null);location.href=location.pathname+'?'+Date.now()}
 $('again').onclick=reset;
 $('leave').onclick=async()=>{if(!confirm('방을 나가면 방이 닫혀요. 나갈까요?'))return;
  clearInterval(looping);try{await api('','DELETE')}catch{}reset()};
-let gift=null;
-const blank=()=>{wipe();past=[];dirty=false};
+let gift=null,practice=false,soloEnd=0;
+const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+const lock=()=>{cv.style.pointerEvents='none';clearInterval(spray);active=null;fingers.clear();gesture=false};
+const blank=()=>{wipe();past=[];dirty=false;cv.style.pointerEvents='';fit()};
+const solo=(min,label,back)=>{blank();view('draw');say('');soloEnd=Date.now()+min*60000;$('time').textContent=clock(min*60);
+ $('submit').textContent=label;$('back').textContent=back;$('back').hidden=false};
+function savePractice(){const a=document.createElement('a');a.href=cv.toDataURL('image/jpeg',.9);a.download='연습.jpg';a.click()}
+const asks=['월요일 아침의 고양이','우주에서 라면 먹는 감자','면접 보는 붕어빵','다이어트에 실패한 유령','헬스장에 간 두부','화난 식빵','첫 출근한 공룡','시험 전날의 문어'];
+document.querySelectorAll('[data-min]').forEach(b=>b.onclick=()=>{practice=true;gift=null;solo(+b.dataset.min,'저장','‹ 처음으로');
+ $('ask').textContent='연습 주제: '+asks[Math.random()*asks.length|0]+' (아무거나 그려도 돼요)'});
+$('fit').onclick=fit;
+setInterval(()=>{if(!soloEnd||$('draw').hidden||(!gift&&!practice))return;
+ const s=Math.max(0,Math.ceil((soloEnd-Date.now())/1000));$('time').textContent=clock(s);
+ if(s)return;lock();
+ if(practice){soloEnd=0;say('시간 끝! 남기고 싶으면 저장을 눌러 주세요.')}
+ else if(dirty)sendGift();
+ else{soloEnd=0;board().then(()=>say('시간이 끝났어요. 다시 도전해 주세요.'))}},500);
 async function q(path,method='GET',body){
  const r=await fetch(`${$('url').value}/${path}.json`,{method,body:body&&JSON.stringify(body)});
  if(!r.ok)throw 0;return r.json()}
 const nick=()=>{const n=$('name').value.trim();if(n)store.set('nick',n);else say('처음 화면에서 닉네임을 먼저 적어 주세요.');return n};
 const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
 async function board(){
- gift=null;view('board');say('불러오는 중…');
+ gift=null;practice=false;soloEnd=0;view('board');say('불러오는 중…');
  try{const posts=Object.entries(await q('board')||{}).reverse();$('list').replaceChildren();
   say(posts.length?'':'아직 요청이 없어요. 첫 요청을 올려 보세요.');
   for(const[id,p]of posts){
    const box=el('section','',$('list'));el('div',p.name+': '+p.want,box).className='ask';
    const row=el('div','',box);row.className='row';
-   el('button','그려주기',row).onclick=()=>{if(!nick())return;gift=id;blank();view('draw');say('');
-    $('ask').textContent=p.name+'님의 요청: '+p.want;$('time').textContent='';$('back').hidden=false};
+   el('button','그려주기',row).onclick=()=>{if(!nick())return;gift=id;practice=false;solo(7,'선물하기','‹ 게시판');
+    $('ask').textContent=p.name+'님의 요청: '+p.want};
    if((store.get('mine')||[]).includes(id)||p.name===$('name').value.trim())
     el('button','삭제',row).onclick=async()=>{if(!confirm('이 의뢰를 지울까요? 받은 그림도 볼 수 없게 돼요.'))return;
      try{await q('board/'+encodeURIComponent(id),'DELETE');await board()}catch{say('지우지 못했어요.')}};
@@ -213,7 +248,8 @@ async function sendGift(){
  sending=false}
 $('toboard').onclick=board;$('refresh').onclick=board;
 $('home').onclick=()=>{view('setup');say('')};
-$('back').onclick=()=>{$('back').hidden=true;board()};
+$('back').onclick=()=>{if(dirty&&!confirm('그리던 그림이 지워져요. 나갈까요?'))return;
+ $('back').hidden=true;soloEnd=0;if(practice){practice=false;view('setup');say('')}else board()};
 $('post').onclick=async()=>{const want=$('postwant').value.trim(),name=nick();if(!name)return;if(!want)return say('원하는 그림을 적어 주세요.');
  $('post').disabled=true;
  try{const r=await q('board','POST',{name,want});store.set('mine',[...(store.get('mine')||[]),r.name]);$('postwant').value='';await board()}catch{say('올리지 못했어요. 다시 눌러 주세요.')}
