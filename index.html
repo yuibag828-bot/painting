@@ -14,7 +14,7 @@ h1{font-size:22px;margin:4px 0}
 section{display:grid;gap:10px;min-width:0}[hidden]{display:none!important}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--sub);border-radius:12px;padding:10px 14px;cursor:pointer}
-#random,#make,#send,#post,#submit{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
+#accept,#random,#make,#send,#post,#submit{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
 input:not([type=range]):not([type=color]),textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--sub);border-radius:12px;background:var(--card);color:var(--ink)}
 .ask{background:var(--card);border-radius:12px;padding:10px 14px;box-shadow:0 1px 4px #0002;overflow-wrap:anywhere}
 #list section{background:var(--card);border-radius:14px;padding:8px}#list .ask{box-shadow:none}
@@ -55,6 +55,8 @@ input[type=range]{flex:1;accent-color:var(--blue)}
 <div class="row"><b id="room"></b><button id="copy">초대 링크 복사</button></div>
 <textarea id="want" rows="3" maxlength="200" placeholder="친구에게 그려 달라고 할 것"></textarea>
 <button id="send">요청 보내기</button>
+<div id="check" class="card" hidden><b id="req"></b><p>둘 다 수락하면 7분이 시작돼요</p><div class="row"><button id="accept">수락하고 그리기</button><button id="reject">거절하고 나가기</button><button id="flag">신고하고 나가기</button></div></div>
+<a class="mine" download="내그림.jpg" hidden>내 그림 저장</a>
 <button id="leave">방 나가기</button>
 </section>
 <section id="draw" hidden>
@@ -73,6 +75,7 @@ input[type=range]{flex:1;accent-color:var(--blue)}
 <div class="ask" id="got"></div><img id="img" alt="친구가 그려 준 그림">
 <a id="dl" download="선물.jpg">받은 그림 저장</a>
 <button id="report" hidden>신고하고 가리기</button>
+<a class="mine" download="내그림.jpg" hidden>내 그림 저장</a>
 <button id="again">새로 하기</button>
 </section>
 </main>
@@ -166,7 +169,7 @@ $('send').onclick=async()=>{const want=$('want').value.trim();if(!want)return sa
  try{await api('/'+me.role,'PATCH',{want});say('');tick()}catch{say('보내지 못했어요. 다시 눌러 주세요.')}};
 async function submit(){
  if(sending)return;sending=true;
- try{await api('/'+me.role,'PATCH',{img:cv.toDataURL('image/jpeg',.85),done:true});say('');tick()}catch{say('제출하지 못했어요. 다시 시도할게요.')}
+ try{const img=cv.toDataURL('image/jpeg',.85);store.set('art'+me.room+me.role,img);await api('/'+me.role,'PATCH',{img,done:true});say('');tick()}catch{say('제출하지 못했어요. 다시 시도할게요.')}
  sending=false}
 $('submit').onclick=()=>{if(!dirty)return say('백지는 낼 수 없어요.');practice?savePractice():gift?sendGift():submit()};
 cv.addEventListener('pointerdown',()=>dirty=true);
@@ -177,9 +180,11 @@ async function tick(){
  if(busy)return;busy=true;
  try{
   const other=me.role==='a'?'b':'a';
-  const get=async r=>{const o={};for(const k of['name','want','done'])o[k]=await api(`/${r}/${k}`);return o};
+  const get=async r=>{const o={};for(const k of['name','want','done','ok'])o[k]=await api(`/${r}/${k}`);return o};
   const [m,f]=await Promise.all([get(me.role),get(other)]);
-  if(!m.name){alert('방이 닫혔어요.');reset();return}
+  if(!m.name){alert('상대가 나갔거나 거절해서 방이 닫혔어요.');reset();return}
+  $('check').hidden=!(m.want&&f.want&&!m.ok&&!m.done);
+  if(m.done){const art=store.get('art'+me.room+me.role)||cv.toDataURL('image/jpeg',.85);document.querySelectorAll('.mine').forEach(a=>{a.href=art;a.hidden=false})}
   if(m.done&&f.done){clearInterval(looping);const src=await api(`/${other}/img`);
    if(/^data:image\/jpeg;base64,/.test(src)){$('img').src=$('dl').href=src;$('got').textContent=f.name+'님의 선물. 내 요청: '+m.want;view('done');say('');
     const hide=!!me.random;$('img').style.filter=hide?'blur(24px)':'';$('report').hidden=!hide;$('dl').hidden=hide;
@@ -187,6 +192,8 @@ async function tick(){
     $('img').onclick=()=>{$('img').style.filter='';$('dl').hidden=false;say('')};
     $('report').onclick=async()=>{try{await q('reports','POST',{room:me.room,name:f.name,want:f.want,img:src});$('img').hidden=true;$('dl').hidden=$('report').hidden=true;say('신고했어요.')}catch{say('신고하지 못했어요. 다시 눌러 주세요.')}}}}
   else if(m.done){view('wish');$('want').hidden=$('send').hidden=true;say('제출했어요. 친구를 기다리는 중…')}
+  else if(m.want&&f.want&&!(m.ok&&f.ok)){view('wish');other_=f;$('want').hidden=$('send').hidden=true;
+   $('req').textContent=f.name+'님의 요청: '+f.want;say(m.ok?'상대의 수락을 기다리는 중…':'요청을 확인해 주세요.')}
   else if(m.want&&f.want){
    if($('draw').hidden){view('draw');say('');blank();$('submit').textContent='제출';$('back').textContent='나가기';$('back').hidden=!me.random;$('ask').textContent=f.name+'님의 요청: '+f.want;
     const saved=store.get('art'+me.room+me.role);if(saved){const i=new Image;i.onload=()=>x.drawImage(i,0,0);i.src=saved;dirty=true}}
@@ -201,7 +208,13 @@ setInterval(()=>{if(gift||practice||$('draw').hidden||!me?.end)return;
 cv.addEventListener('pointerup',()=>me&&!gift&&store.set('art'+me.room+me.role,cv.toDataURL('image/jpeg',.85)));
 function reset(){store.set('me',null);location.href=location.pathname+'?'+Date.now()}
 $('again').onclick=reset;
-$('leave').onclick=async()=>{if(!confirm('방을 나가면 방이 닫혀요. 나갈까요?'))return;
+let other_=null;
+$('leave').onclick=()=>{if(confirm('방을 나가면 방이 닫혀요. 나갈까요?'))quit()};
+$('accept').onclick=async()=>{try{await api('/'+me.role,'PATCH',{ok:true});$('check').hidden=true;tick()}catch{say('다시 눌러 주세요.')}};
+$('reject').onclick=()=>{if(confirm('이 요청을 거절하고 나갈까요?'))quit()};
+$('flag').onclick=async()=>{if(!confirm('이 요청을 신고하고 나갈까요?'))return;
+ try{await q('reports','POST',{room:me.room,name:other_.name,want:other_.want});quit()}catch{say('신고하지 못했어요. 다시 눌러 주세요.')}};
+async function quit(){
  clearInterval(looping);try{if(me.random&&(await q('queue'))?.room===me.room)await q('queue','DELETE');await api('','DELETE')}catch{}reset()};
 let gift=null,practice=false,soloEnd=0;
 const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
