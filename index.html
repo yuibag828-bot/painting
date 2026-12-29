@@ -14,7 +14,7 @@ h1{font-size:22px;margin:4px 0}
 section{display:grid;gap:10px;min-width:0}[hidden]{display:none!important}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--sub);border-radius:12px;padding:10px 14px;cursor:pointer}
-#make,#send,#post,#submit{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
+#random,#make,#send,#post,#submit{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
 input:not([type=range]):not([type=color]),textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--sub);border-radius:12px;background:var(--card);color:var(--ink)}
 .ask{background:var(--card);border-radius:12px;padding:10px 14px;box-shadow:0 1px 4px #0002;overflow-wrap:anywhere}
 #list section{background:var(--card);border-radius:14px;padding:8px}#list .ask{box-shadow:none}
@@ -45,6 +45,7 @@ input[type=range]{flex:1;accent-color:var(--blue)}
 <section id="setup">
 <input id="url" hidden>
 <input id="name" placeholder="닉네임을 적어 주세요" maxlength="12">
+<div class="card"><h2>🎲 랜덤 매칭</h2><p>지금 접속한 누군가와 교환해요. 개인정보는 적지 마세요</p><button id="random">상대 찾기</button></div>
 <div class="card"><h2>🤝 친구랑 교환</h2><p>서로 요청하고 7분 안에 그려 줘요</p><button id="make">새 방 만들기</button>
 <div class="join"><input id="code" placeholder="방 코드" maxlength="6" autocapitalize="characters"><button id="join">들어가기</button></div></div>
 <div class="card"><h2>📮 그려주세요 게시판</h2><p>의뢰를 올리거나 그려 줘요</p><button id="toboard">게시판 가기</button></div>
@@ -71,6 +72,7 @@ input[type=range]{flex:1;accent-color:var(--blue)}
 <section id="done" hidden>
 <div class="ask" id="got"></div><img id="img" alt="친구가 그려 준 그림">
 <a id="dl" download="선물.jpg">받은 그림 저장</a>
+<button id="report" hidden>신고하고 가리기</button>
 <button id="again">새로 하기</button>
 </section>
 </main>
@@ -169,7 +171,7 @@ async function submit(){
 $('submit').onclick=()=>{if(!dirty)return say('백지는 낼 수 없어요.');practice?savePractice():gift?sendGift():submit()};
 cv.addEventListener('pointerdown',()=>dirty=true);
 let looping;
-function start(){$('room').textContent='방 코드 '+me.room;view('wish');clearInterval(looping);looping=setInterval(tick,3000);tick()}
+function start(){$('room').textContent=me.random?'랜덤 매칭':'방 코드 '+me.room;$('copy').hidden=!!me.random;view('wish');clearInterval(looping);looping=setInterval(tick,3000);tick()}
 let busy=false;
 async function tick(){
  if(busy)return;busy=true;
@@ -179,13 +181,18 @@ async function tick(){
   const [m,f]=await Promise.all([get(me.role),get(other)]);
   if(!m.name){alert('방이 닫혔어요.');reset();return}
   if(m.done&&f.done){clearInterval(looping);const src=await api(`/${other}/img`);
-   if(/^data:image\/jpeg;base64,/.test(src)){$('img').src=$('dl').href=src;$('got').textContent=f.name+'님의 선물. 내 요청: '+m.want;view('done');say('')}}
+   if(/^data:image\/jpeg;base64,/.test(src)){$('img').src=$('dl').href=src;$('got').textContent=f.name+'님의 선물. 내 요청: '+m.want;view('done');say('');
+    const hide=!!me.random;$('img').style.filter=hide?'blur(24px)':'';$('report').hidden=!hide;$('dl').hidden=hide;
+    if(hide)say('그림을 누르면 보여요.');
+    $('img').onclick=()=>{$('img').style.filter='';$('dl').hidden=false;say('')};
+    $('report').onclick=async()=>{try{await q('reports','POST',{room:me.room,name:f.name,want:f.want,img:src});$('img').hidden=true;$('dl').hidden=$('report').hidden=true;say('신고했어요.')}catch{say('신고하지 못했어요. 다시 눌러 주세요.')}}}}
   else if(m.done){view('wish');$('want').hidden=$('send').hidden=true;say('제출했어요. 친구를 기다리는 중…')}
   else if(m.want&&f.want){
-   if($('draw').hidden){view('draw');say('');blank();$('submit').textContent='제출';$('back').hidden=true;$('ask').textContent=f.name+'님의 요청: '+f.want;
+   if($('draw').hidden){view('draw');say('');blank();$('submit').textContent='제출';$('back').textContent='나가기';$('back').hidden=!me.random;$('ask').textContent=f.name+'님의 요청: '+f.want;
     const saved=store.get('art'+me.room+me.role);if(saved){const i=new Image;i.onload=()=>x.drawImage(i,0,0);i.src=saved;dirty=true}}
    if(!me.end){me.end=Date.now()+420000;store.set('me',me)}}
-  else say(!f.name?'친구가 들어오길 기다리는 중…':m.want?'친구의 요청을 기다리는 중…':'그려 받고 싶은 걸 적어 주세요.');
+  else if(me.random&&me.role==='a'&&!f.name&&await beat())return;
+  say(me.random&&!f.name?'상대를 찾는 중… 이 화면을 켜 두세요.':!f.name?'친구가 들어오길 기다리는 중…':m.want?'친구의 요청을 기다리는 중…':'그려 받고 싶은 걸 적어 주세요.');
   if(m.want&&!m.done){$('want').hidden=$('send').hidden=true}
  }catch{say('연결이 잠깐 끊겼어요.')}finally{busy=false}}
 setInterval(()=>{if(gift||practice||$('draw').hidden||!me?.end)return;
@@ -195,7 +202,7 @@ cv.addEventListener('pointerup',()=>me&&!gift&&store.set('art'+me.room+me.role,c
 function reset(){store.set('me',null);location.href=location.pathname+'?'+Date.now()}
 $('again').onclick=reset;
 $('leave').onclick=async()=>{if(!confirm('방을 나가면 방이 닫혀요. 나갈까요?'))return;
- clearInterval(looping);try{await api('','DELETE')}catch{}reset()};
+ clearInterval(looping);try{if(me.random&&(await q('queue'))?.room===me.room)await q('queue','DELETE');await api('','DELETE')}catch{}reset()};
 let gift=null,practice=false,soloEnd=0;
 const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const lock=()=>{cv.style.pointerEvents='none';clearInterval(spray);active=null;fingers.clear();gesture=false};
@@ -248,12 +255,31 @@ async function sendGift(){
  sending=false}
 $('toboard').onclick=board;$('refresh').onclick=board;
 $('home').onclick=()=>{view('setup');say('')};
-$('back').onclick=()=>{if(dirty&&!confirm('그리던 그림이 지워져요. 나갈까요?'))return;
+$('back').onclick=()=>{if(!gift&&!practice&&me?.random)return $('leave').click();if(dirty&&!confirm('그리던 그림이 지워져요. 나갈까요?'))return;
  $('back').hidden=true;soloEnd=0;if(practice){practice=false;view('setup');say('')}else board()};
 $('post').onclick=async()=>{const want=$('postwant').value.trim(),name=nick();if(!name)return;if(!want)return say('원하는 그림을 적어 주세요.');
  $('post').disabled=true;
  try{const r=await q('board','POST',{name,want});store.set('mine',[...(store.get('mine')||[]),r.name]);$('postwant').value='';await board()}catch{say('올리지 못했어요. 다시 눌러 주세요.')}
  $('post').disabled=false};
+const newCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join('');
+const fresh=w=>w&&Date.now()-w.ts<15000;
+async function claim(room,name){
+ if(!await q(`rooms/${room}/a`))return false;
+ const r=await fetch(`${$('url').value}/rooms/${room}/b.json`,{method:'PUT',headers:{'if-match':'null_etag'},body:JSON.stringify({name})});
+ return r.ok}
+async function beat(){
+ const w=await q('queue');
+ if(!fresh(w)||w.room===me.room){await q('queue','PUT',{room:me.room,ts:Date.now()});return false}
+ if(w.room>me.room||!await claim(w.room,me.name))return false;
+ await api('','DELETE');me={...me,room:w.room,role:'b'};store.set('me',me);await q('queue','DELETE');return true}
+$('random').onclick=async()=>{const name=$('name').value.trim();if(!name)return say('닉네임을 먼저 적어 주세요.');
+ $('random').disabled=true;store.set('nick',name);
+ try{const w=await q('queue'),base={db:$('url').value,name,random:true};
+  if(fresh(w)&&await claim(w.room,name)){me={...base,room:w.room,role:'b'};await q('queue','DELETE')}
+  else{me={...base,room:newCode(),role:'a'};await api('/a','PUT',{name});await q('queue','PUT',{room:me.room,ts:Date.now()})}
+  store.set('me',me);say('');start()
+ }catch{say('매칭하지 못했어요. Firebase 규칙을 바꿨는지 확인해 주세요.')}
+ $('random').disabled=false};
 if(me&&(!hash.get('room')||hash.get('room')===me.room))start();
 </script>
 </body>
