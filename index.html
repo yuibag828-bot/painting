@@ -160,7 +160,7 @@ async function enter(make){
  me={db,room,role:make?'a':'b'};
  try{
   if(!make){const d=await api('');if(!d?.a)return say('그런 방이 없어요.');if(d.b)return say('방이 꽉 찼어요.')}
-  await api('/'+me.role,'PUT',{name});store.set('me',me);store.set('nick',name);say('');start()
+  await api('/'+me.role,'PUT',{name,ts:Date.now()});store.set('me',me);store.set('nick',name);say('');start()
  }catch{say('연결하지 못했어요. 주소와 Firebase 규칙을 확인해 주세요.')}}
 $('make').onclick=()=>enter(true);$('join').onclick=()=>enter(false);
 $('copy').onclick=async()=>{const l=location.href.split('#')[0]+'#'+new URLSearchParams({room:me.room});
@@ -289,7 +289,7 @@ $('random').onclick=async()=>{const name=$('name').value.trim();if(!name)return 
  $('random').disabled=true;store.set('nick',name);
  try{const w=await q('queue'),base={db:$('url').value,name,random:true};
   if(fresh(w)&&await claim(w.room,name)){me={...base,room:w.room,role:'b'};await q('queue','DELETE')}
-  else{me={...base,room:newCode(),role:'a'};await api('/a','PUT',{name});await q('queue','PUT',{room:me.room,ts:Date.now()})}
+  else{me={...base,room:newCode(),role:'a'};await api('/a','PUT',{name,ts:Date.now()});await q('queue','PUT',{room:me.room,ts:Date.now()})}
   store.set('me',me);say('');start()
  }catch{say('매칭하지 못했어요. Firebase 규칙을 바꿨는지 확인해 주세요.')}
  $('random').disabled=false};

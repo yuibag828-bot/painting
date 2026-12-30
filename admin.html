@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>연성교환 관리자</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:system-ui,sans-serif;max-width:640px;margin:auto;padding:12px}
+button,input{font:inherit;padding:10px 14px;border-radius:12px;border:1px solid #8886;margin:4px 4px 4px 0}
+input{width:100%;box-sizing:border-box}
+article{border:1px solid #8886;border-radius:14px;padding:12px;margin:8px 0;overflow-wrap:anywhere}
+img{max-width:100%;display:block;background:#fff;border-radius:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>관리자</h1>
+<p id="msg" role="status"></p>
+<div id="gate">
+<input id="key" placeholder="Firebase 웹 API 키 (처음 한 번만)">
+<button id="login">구글로 로그인</button>
+</div>
+<div id="panel" hidden>
+<button id="reload">새로고침</button><button id="clean">하루 지난 방 청소</button><button id="logout">로그아웃</button>
+<h2>신고</h2><div id="reports"></div>
+<h2>게시판</h2><div id="posts"></div>
+</div>
+<script type="module">
+import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import{getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+const DB='https://painting-a0422-default-rtdb.asia-southeast1.firebasedatabase.app';
+const $=id=>document.getElementById(id),say=t=>$('msg').textContent=t;
+let auth,saved='';
+try{saved=localStorage.getItem('apiKey')||''}catch{}
+$('key').value=saved;
+function setup(key){
+ auth=getAuth(initializeApp({apiKey:key,authDomain:'painting-a0422.firebaseapp.com',projectId:'painting-a0422'}));
+ onAuthStateChanged(auth,u=>{$('gate').hidden=!!u;$('panel').hidden=!u;if(u)load()})}
+if(saved)setup(saved);
+$('login').onclick=async()=>{const key=$('key').value.trim();if(!key)return say('API 키를 넣어 주세요.');
+ try{localStorage.setItem('apiKey',key)}catch{}
+ if(!auth||key!==saved){if(auth){location.reload();return}saved=key;setup(key)}
+ try{await signInWithPopup(auth,new GoogleAuthProvider());say('')}catch(e){say('로그인 실패: '+e.code+' (키를 바꿨다면 새로고침해 주세요)')}};
+$('logout').onclick=()=>signOut(auth).then(()=>location.reload());
+async function q(path,method='GET',query=''){
+ const t=await auth.currentUser.getIdToken();
+ const r=await fetch(`${DB}/${path}.json?auth=${t}${query}`,{method});
+ if(!r.ok)throw r.status;return r.json()}
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+const pic=(src,parent)=>{if(/^data:image\/jpeg;base64,/.test(src))el('img','',parent).src=src};
+const btn=(label,parent,fn)=>el('button',label,parent).onclick=async()=>{
+ if(!confirm(label+' 할까요?'))return;
+ try{await fn();await load()}catch{say('실패했어요. 다시 눌러 주세요.')}};
+const enc=encodeURIComponent;
+async function load(){
+ say('불러오는 중…');
+ try{
+  const reports=await q('reports')||{},posts=await q('board')||{},gifts=await q('gifts')||{};
+  $('reports').replaceChildren();$('posts').replaceChildren();
+  for(const[id,r]of Object.entries(reports).reverse()){
+   const a=el('article','',$('reports'));el('b',`${r.name} (방 ${r.room})`,a);
+   if(r.want)el('p','요청: '+r.want,a);pic(r.img,a);
+   if(r.room)btn('방 삭제',a,()=>q('rooms/'+enc(r.room),'DELETE'));
+   btn('신고 지우기',a,()=>q('reports/'+enc(id),'DELETE'))}
+  for(const[id,p]of Object.entries(posts).reverse()){
+   const a=el('article','',$('posts'));el('b',p.name+': '+p.want,a);el('br','',a);
+   btn('게시글 삭제',a,async()=>{await q('board/'+enc(id),'DELETE');await q('gifts/'+enc(id),'DELETE')});
+   for(const[g,v]of Object.entries(gifts[id]||{})){el('p',v.name+'님의 그림',a);pic(v.img,a);
+    btn('이 그림 삭제',a,()=>q(`gifts/${enc(id)}/${enc(g)}`,'DELETE'))}}
+  if(!Object.keys(reports).length)el('p','신고가 없어요.',$('reports'));
+  if(!Object.keys(posts).length)el('p','게시글이 없어요.',$('posts'));
+  say('')
+ }catch{say('읽을 수 없어요. 관리자 계정과 Firebase 규칙의 이메일을 확인해 주세요.')}}
+$('reload').onclick=load;
+$('clean').onclick=async()=>{if(!confirm('만든 지 하루가 지난 방을 지울까요?'))return;
+ try{say('청소 중…');let n=0;
+  for(const k of Object.keys(await q('rooms','GET','&shallow=true')||{})){
+   const ts=await q(`rooms/${enc(k)}/a/ts`);
+   if(!ts||Date.now()-ts>864e5){await q('rooms/'+enc(k),'DELETE');n++}}
+  say(n+'개의 방을 지웠어요.')}catch{say('청소하지 못했어요.')}};
+</script>
+</body>
+</html>
